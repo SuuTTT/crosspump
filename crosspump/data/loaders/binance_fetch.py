@@ -130,7 +130,7 @@ def onchain_dir(root: str) -> str:
     """<root>/crosspump/onchain, or $XP_ONCHAIN_DIR when set (cq jobs keep wallet data in its own folder of the project home)."""
     if os.environ.get("XP_ONCHAIN_DIR"):
         return os.environ["XP_ONCHAIN_DIR"]
-    return os.path.join(root, "crosspump", "onchain")
+    return os.path.join(root, ONCHAIN_SUBDIR)
 
 
 def month_str(ns: int) -> str:
