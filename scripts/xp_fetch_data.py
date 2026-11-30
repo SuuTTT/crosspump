@@ -20,12 +20,16 @@ ZENODO = [("memechain/README.md", "18246856", "README.md"), ("victor_dex/EtherDo
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--out", required=True); ap.add_argument("--skip-klines", action="store_true"); ap.add_argument("--workers", type=int, default=8); ap.add_argument("--kline-months", type=int, default=1, help="1 = pump month only, 3 = +-1 month")
+    ap.add_argument("--only-zenodo", action="store_true", help="download only the Zenodo files (D4 PumpSense, D8 DEX trades, D10 MemeChain)")
+    ap.add_argument("--copy-tables-from", default=None, help="raw root holding crosspump/ whose small pump tables D8 cross-references are copied in")
     a = ap.parse_args()
     R = os.path.join(a.out, "crosspump"); os.makedirs(R, exist_ok=True)
     man = {"git": {}, "zenodo": {}, "klines": {}}
     steps = len(GIT) + len(ZENODO) + 1; k = 0
     prog = open(os.path.join(a.out, "progress.log"), "a")
     tick = lambda msg: (prog.write(f"{k}/{steps} {msg}\n"), prog.flush())
+    if a.only_zenodo:
+        return zenodo_only(a, R, man, prog)
     def git_one(name, url):
         d = os.path.join(R, name)
         how = "existing"
@@ -64,6 +68,30 @@ def main():
         man["klines"] = fetch_klines(R, a.workers, a.kline_months)
     json.dump(man, open(os.path.join(a.out, "fetch_manifest.json"), "w"), indent=1)
     prog.write("done\n"); prog.close()
+
+
+def zenodo_only(a, R, man, prog):
+    """Zenodo files only, with curl's normal TLS checks; plus the small pump tables D8 needs, so OUT is a self-contained root."""
+    import shutil
+    n = len(ZENODO); k = 0
+    for rel, rec, fname in ZENODO:
+        dst = os.path.join(R, rel); os.makedirs(os.path.dirname(dst), exist_ok=True)
+        url = f"https://zenodo.org/records/{rec}/files/{fname}?download=1"
+        rc = subprocess.call(["curl", "-sS", "-L", "--fail", "--retry", "5", "--retry-delay", "10", "-C", "-", "-o", dst, url])
+        size = os.path.getsize(dst) if os.path.exists(dst) else 0
+        man["zenodo"][rel] = {"record": rec, "rc": rc, "bytes": size}
+        k += 1; prog.write(f"{k}/{n} zenodo {rel} rc={rc} bytes={size}\n"); prog.flush()
+        json.dump(man, open(os.path.join(a.out, "fetch_manifest.json"), "w"), indent=1)
+    if a.copy_tables_from:
+        src = os.path.join(a.copy_tables_from, "crosspump")
+        for rel in ("sapienza_pd/pump_telegram.csv", "sapienza_pd/groups.csv", "mirtaheri/Telegram/classified/coin-pump.csv"):
+            if os.path.exists(os.path.join(src, rel)):
+                os.makedirs(os.path.dirname(os.path.join(R, rel)), exist_ok=True); shutil.copy2(os.path.join(src, rel), os.path.join(R, rel))
+                man.setdefault("copied", []).append(rel)
+    bad = [r for r, v in man["zenodo"].items() if v["rc"] != 0 or v["bytes"] == 0]
+    man["zenodo_failed"] = bad
+    json.dump(man, open(os.path.join(a.out, "fetch_manifest.json"), "w"), indent=1)
+    prog.write("done\n" if not bad else f"incomplete {bad}\n"); prog.close()
 
 
 def codeload(url: str, d: str) -> int:
