@@ -777,7 +777,22 @@ def build_cex_panel(cfg: Dict[str, Any], pumps: List[Dict[str, Any]], *, name: s
     # ---- wallet stream: optional on-chain transfers (absent = missing modality)
     wpath = os.path.join(onchain_dir(root), f"{dataset}_transfers.csv")
     wallet_cov: Dict[str, Any]
-    if os.path.exists(wpath):
+    if os.path.exists(os.path.join(onchain_dir(root), "coverage.csv")):          # public-RPC per-symbol spans: pumps and controls alike
+        from .wallet_rpc import episode_transfers
+        adv = {}
+        for e in eps:
+            kl = bars.get(e["symbol"])
+            if kl is not None:
+                a0 = (int(e["anchor_ns"]) // step) * step
+                w = kl[(kl.index >= a0 - pre * step) & (kl.index < a0)]
+                if len(w):
+                    adv[e["key"]] = float(w["volume"].sum() / max(len(w) * bm / 1440.0, 1e-9))
+        tr, wallet_cov = episode_transfers(onchain_dir(root), eps, pre * step, post * step, step, adv)
+        tr = tr[tr["key"].astype(str).isin(idx)]
+        if len(tr):
+            parts.append(common.wallet_stream(panel, tr, lag_bars=float(c["wallet_lag_bars"])))
+        wallet_cov["file"] = os.path.join(onchain_dir(root), "coverage.csv"); wallet_cov["episodes"] = wallet_cov.pop("covered_episodes", [])
+    elif os.path.exists(wpath):
         tr = pd.read_csv(wpath)
         tr = tr[tr["key"].astype(str).isin(idx)] if "key" in tr else tr.iloc[0:0]
         if len(tr):
